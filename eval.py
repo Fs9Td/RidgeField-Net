@@ -1,4 +1,4 @@
-"""按完整序列分配 EV-UAV 单卡或多卡评测任务。"""
+"""Evaluate complete EV-UAV sequences on one or more GPUs."""
 
 import argparse
 import json
@@ -16,13 +16,18 @@ from train import setup_distributed
 
 
 def main():
-    parser = argparse.ArgumentParser(description="评估 RidgeField-Net")
-    parser.add_argument("--config", default="config.yaml")
-    parser.add_argument("--checkpoint", default="checkpoints/best.pth")
-    parser.add_argument("--split", default="test", choices=["val", "test"])
-    parser.add_argument("--output", default="")
-    parser.add_argument("--data-root", default="", help="EV-UAV 数据集根目录；覆盖 YAML 中的 data.root")
-    parser.add_argument("--no-save", action="store_true", help="仅打印结果，不写入 JSON 文件")
+    parser = argparse.ArgumentParser(description="Evaluate RidgeField-Net on EV-UAV.")
+    parser.add_argument("--config", default="config.yaml", help="Path to the YAML configuration file.")
+    parser.add_argument("--checkpoint", default="checkpoints/best.pth",
+                        help="Model weights to evaluate (default: checkpoints/best.pth).")
+    parser.add_argument("--split", default="test", choices=["val", "test"],
+                        help="Dataset split to evaluate (default: test).")
+    parser.add_argument("--output", default="",
+                        help="Override the output path for the JSON metrics file.")
+    parser.add_argument("--data-root", default="",
+                        help="Override data.root with the path to the EV-UAV dataset.")
+    parser.add_argument("--no-save", action="store_true",
+                        help="Print the metrics without writing a JSON file.")
     args = parser.parse_args()
     distributed, rank, device = setup_distributed()
     try:
@@ -39,7 +44,7 @@ def evaluate(args, device, rank, world_size):
     state = torch.load(args.checkpoint, map_location="cpu")
     model.load_state_dict(state["model"] if "model" in state else state, strict=True)
     dataset = EVUAVDataset(cfg, args.split)
-    # 每个序列只处理一次，保留完整的时空轨迹用于 clDice 和 Frag。
+    # Keep each trajectory intact for clDice and Frag by assigning whole sequences to ranks.
     indices = range(rank, len(dataset), world_size)
     loader = DataLoader(dataset, batch_size=1, sampler=indices, num_workers=int(cfg.data.num_workers),
                         pin_memory=True, collate_fn=evuav_collate)
@@ -56,13 +61,13 @@ def evaluate(args, device, rank, world_size):
             )
             if world_size == 1:
                 print(f"{number}/{len(loader)} {batch['sample_names'][0]}", flush=True)
-    # 合并事件计数和逐序列结构指标之和，按全局样本数计算均值。
+    # Sum event counts and per-sequence scores across ranks before computing global metrics.
     accum.merge_distributed(device)
     if rank != 0:
         return
     result = accum.summary()
     if result["samples"] != len(dataset):
-        raise RuntimeError("评测序列数与数据集不一致")
+        raise RuntimeError("The number of evaluated sequences does not match the dataset size.")
     result["split"] = args.split
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if not args.no_save:
