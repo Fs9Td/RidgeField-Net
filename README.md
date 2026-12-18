@@ -1,6 +1,6 @@
 # RidgeField-Net: Continuous Spatio-Temporal Tube Fields for Tiny UAV Detection in Event Streams (ACM MM 2026)
 
-[Paper](https://dl.acm.org/doi/10.1145/3767308.3835089) · [Pretrained weights](checkpoints/best.pth) · [Configuration](config.yaml)
+[Paper](https://dl.acm.org/doi/10.1145/3767308.3835089) · [Weights](checkpoints/best.pth) · [Configuration](config.yaml)
 
 RidgeField-Net represents tiny UAV trajectories as continuous spatio-temporal tube fields. A sparse 3D encoder extracts local features, and an implicit decoder predicts the foreground probability at each event location. During training, patch-wise skeleton consistency and volumetric sparsity regularization help recover fragmented trajectories and suppress background responses.
 
@@ -11,7 +11,7 @@ RidgeField-Net represents tiny UAV trajectories as continuous spatio-temporal tu
 We retrained RidgeField-Net for this release. The table shows how the included checkpoint performs on the EV-UAV test set.
 
 | Model | IoU (%) ↑ | ACC (%) ↑ | Dice (%) ↑ | clDice (%) ↑ | Pd (%) ↑ | Fa (×10⁻⁴) ↓ | Frag ↓ |
-|---|---:|---:|---:|---:|---:|---:|---:|
+|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | RidgeField-Net | 84.85 | 91.68 | 91.81 | 94.39 | 93.97 | 0.1054 | 0.5375 |
 
 ## Installation
@@ -32,7 +32,7 @@ Download [EV-UAV](https://github.com/ChenYichen9527/EV-UAV) and keep the officia
 export EV_UAV_ROOT=/path/to/EV-UAV
 ```
 
-## Evaluate the Pretrained Model
+## Evaluate the Final Model
 
 Run the following commands from the repository root. Evaluation uses [config.yaml](config.yaml) and [checkpoints/best.pth](checkpoints/best.pth) by default.
 
