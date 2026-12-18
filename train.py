@@ -20,13 +20,18 @@ from ridgefield_net.models import RidgeFieldNet, build_sparse_input
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="训练 RidgeField-Net")
-    parser.add_argument("--config", default="config.yaml")
-    parser.add_argument("--resume", default="")
-    parser.add_argument("--reset-lr", type=float, default=0.0, help="resume 后重置为固定微调学习率")
-    parser.add_argument("--sanity-iters", type=int, default=0, help="只运行若干训练 iteration 后退出")
-    parser.add_argument("--data-root", default="", help="EV-UAV 数据集根目录；覆盖 YAML 中的 data.root")
-    parser.add_argument("--opts", nargs="*", default=None)
+    parser = argparse.ArgumentParser(description="Train RidgeField-Net on EV-UAV.")
+    parser.add_argument("--config", default="config.yaml", help="Path to the YAML configuration file.")
+    parser.add_argument("--resume", default="",
+                        help="Resume training from a checkpoint, such as outputs/latest.pth.")
+    parser.add_argument("--reset-lr", type=float, default=0.0,
+                        help="Restart the learning rate schedule at this value when resuming.")
+    parser.add_argument("--sanity-iters", type=int, default=0,
+                        help="Stop after this many training iterations for a quick check.")
+    parser.add_argument("--data-root", default="",
+                        help="Override data.root with the path to the EV-UAV dataset.")
+    parser.add_argument("--opts", nargs="*", default=None,
+                        help="Override YAML settings with key=value pairs, e.g. train.epochs=40.")
     return parser.parse_args()
 
 
@@ -34,7 +39,7 @@ def setup_distributed():
     world = int(os.environ.get("WORLD_SIZE", "1"))
     distributed = world > 1
     if distributed:
-        # 兼容不支持 GPU 点对点传输的环境，可通过环境变量覆盖。
+        # Allow GPUs without peer-to-peer access. Set NCCL_P2P_DISABLE to override this default.
         os.environ.setdefault("NCCL_P2P_DISABLE", "1")
         local_rank = int(os.environ["LOCAL_RANK"])
         torch.cuda.set_device(local_rank)
@@ -131,8 +136,8 @@ def main():
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=int(cfg.train.epochs), eta_min=float(cfg.train.min_lr)
     )
-    # spconv + 3D soft-skeleton 的早期梯度范围较宽，低一些的初始 scale 可避免
-    # torch 1.9 的 GradScaler 在第一步就产生溢出。
+    # Large initial gradients from sparse convolutions and 3D skeletonization
+    # can overflow the first AMP step. Start with a lower loss scale.
     scaler = GradScaler(
         enabled=bool(cfg.train.amp) and device.type == "cuda",
         init_scale=1024.0, growth_interval=2000,
@@ -151,7 +156,7 @@ def main():
     train_set = EVUAVDataset(cfg, "train")
     val_set = EVUAVDataset(cfg, "val")
     train_sampler = DistributedSampler(train_set, shuffle=True) if distributed else None
-    # 验证集按序列分片，避免 DistributedSampler 补齐时重复计入样本。
+    # Shard validation by sequence without padding so each sequence counts once.
     val_sampler = range(rank, len(val_set), dist.get_world_size()) if distributed else None
     train_loader = DataLoader(
         train_set, batch_size=int(cfg.train.per_gpu_batch_size), shuffle=train_sampler is None,
